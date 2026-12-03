@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#111111">
+<title>Knowledge Quest · Play along</title>
+<style>
+  /* Phone "game console": big colour + shape + letter buttons, very few words (works for limited English). */
+  :root { --gold:#d4af37; --bg:#1b1b1b; --A:#e2412f; --B:#2f7fd6; --C:#22a557; --D:#e8b923; --ok:#2ecc71; --bad:#e74c3c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:#fff; font-family:Arial, Helvetica, sans-serif; }
+  body { display:flex; flex-direction:column; min-height:100vh; min-height:100dvh; user-select:none; -webkit-user-select:none; touch-action:manipulation; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:#111; border-bottom:3px solid var(--gold); }
+  #name { font-size:22px; font-weight:bold; color:var(--gold); }
+  #meta { font-size:18px; color:#ccc; text-align:right; }
+  #status { text-align:center; padding:10px 12px 4px; min-height:84px; }
+  #big { font-size:44px; font-weight:900; line-height:1.1; }
+  #small { font-size:18px; color:#ccc; margin-top:4px; }
+  #clock { font-size:56px; font-weight:900; color:var(--gold); }
+  #clock.low { color:var(--bad); }
+  #pad { flex:1; display:grid; grid-template-columns:1fr 1fr; grid-auto-rows:1fr; gap:12px; padding:12px; }
+  #pad.tf { grid-template-columns:1fr; }
+  .btn { border:0; border-radius:18px; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:8px; font-family:inherit; min-height:110px; touch-action:manipulation; transition:transform .06s; }
+  .btn:active { transform:scale(.97); }
+  .btn .L { font-size:64px; font-weight:900; line-height:1; }
+  .btn .sh { font-size:26px; opacity:.85; }
+  .btn .t { font-size:13px; line-height:1.2; margin-top:6px; max-height:4.8em; overflow:hidden; opacity:.95; }
+  .btn.A { background:var(--A); } .btn.B { background:var(--B); } .btn.C { background:var(--C); } .btn.D { background:var(--D); color:#1a1a1a; }
+  .tf .btn .t { font-size:26px; font-weight:bold; }
+  .btn:disabled { opacity:.25; }
+  .btn.mine { opacity:1 !important; outline:6px solid #fff; }
+  .btn.correct { opacity:1 !important; box-shadow:0 0 0 6px var(--ok) inset; }
+  .msg { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:20px; }
+  .emoji { font-size:96px; line-height:1.1; }
+  .hidden { display:none !important; }
+  #net { position:fixed; right:8px; bottom:6px; font-size:11px; color:#666; }
+  #net.bad { color:#f39c12; font-size:14px; }
+</style>
+<style>
+  /* Play-along additions */
+  #name small { color:#F2B705; font-size:13px; letter-spacing:1px; display:block; }
+  #list { flex:1; overflow-y:auto; padding:10px 12px 70px; display:grid; grid-template-columns:1fr 1fr; gap:10px; align-content:start; }
+  #list button { font-family:inherit; font-size:22px; font-weight:bold; padding:20px 8px; border-radius:14px; border:2px solid #444; background:#2a2a2a; color:#fff; }
+  #list button:active { background:#3a3a3a; }
+  #confirm { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:20px; text-align:center; }
+  #confirm .who { font-size:40px; font-weight:900; color:var(--gold); }
+  .big2 { font-family:inherit; font-size:24px; font-weight:bold; padding:16px 28px; border-radius:14px; border:0; min-width:220px; }
+  .yes { background:var(--ok); color:#111; } .no { background:#3a3a3a; color:#ddd; }
+  #notyou { position:fixed; left:10px; bottom:6px; font-size:14px; color:#aaa; background:none; border:0; text-decoration:underline; padding:8px; font-family:inherit; }
+</style>
+</head>
+<body>
+  <header><div id="name">Knowledge Quest<small>PLAY-ALONG</small></div><div id="meta"></div></header>
+  <div id="status"><div id="big"></div><div id="small"></div></div>
+  <div id="list" class="hidden"></div>
+  <div id="confirm" class="hidden"></div>
+  <div id="pad" class="hidden"></div>
+  <div id="msg" class="msg"><div class="emoji">⏳</div></div>
+  <button id="notyou" class="hidden" onclick="notYou()">Not you? Change name</button>
+  <div id="net"></div>
+
+<script>
+/* ---------------------------------------------------------------------------------------------
+ * Knowledge Quest PLAY-ALONG phone page (Dec 2, 2026; go-live Tue Dec 8, 2026).
+ *  One fixed QR on the TV -> this page -> pick your name -> the same A/B/C/D console the contestants use.
+ *  The game never waits for play-alongs; the phone follows the game. Only right / wrong is shown, never points.
+ *  Talks to the Apps Script JSON API: ?api=pa&do=list|claim|unclaim|state|answer (off unless Settings › PlayAlong = Yes).
+ *  The phone remembers its pick for today's game (localStorage), so a reload or screen lock keeps the same name.
+ * ------------------------------------------------------------------------------------------- */
+var CFG = window.KQ_CFG || {};
+var API = CFG.api || 'https://script.google.com/macros/s/AKfycbz36ddOcS3KP73n4cmADfYGx4qpW9B0I6gp1qSoa_ckTvrhjhR7mbjIplKZdUmV4q4uug/exec';
+var STORE = 'kq_playalong_v1';
+var GRACE_MS = 1500;
+var SHAPES = { A:'▲', B:'◆', C:'●', D:'■' };
+var GAME_ID = '', TOKEN = '', MYNAME = '';
+var S = null, rev = -1, localDeadline = 0, sent = {}, acked = {}, padKey = '', mode = 'start', listTimer = 0;
+var inflight = false, inflightAt = 0, timer = 0, failures = 0, lastOkAt = 0, rtts = [];
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function saved() { try { var o = JSON.parse(localStorage.getItem(STORE) || 'null'); return o && o.day === today() ? o : null; } catch (e) { return null; } }
+function save(o) { try { if (o) { o.day = today(); localStorage.setItem(STORE, JSON.stringify(o)); } else localStorage.removeItem(STORE); } catch (e) {} }
+
+/* ---------- transport: simple GET, no cookies, no custom headers (no CORS preflight) ---------- */
+var CALL_TIMEOUT_MS = 6000;
+function call(params, timeoutMs) {
+  timeoutMs = timeoutMs || CALL_TIMEOUT_MS;
+  return oneCall(params, timeoutMs).catch(function () { return oneCall(params, timeoutMs); });
+}
+function oneCall(params, timeoutMs) {
+  var qs = ['api=pa'];
+  Object.keys(params).forEach(function (k) { if (params[k] !== '' && params[k] != null) qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k])); });
+  qs.push('_=' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  return new Promise(function (resolve, reject) {
+    var ctl = window.AbortController ? new AbortController() : null, settled = false;
+    var t = setTimeout(function () { if (settled) return; if (ctl) try { ctl.abort(); } catch (e) {} settled = true; reject(new Error('timeout')); }, timeoutMs);
+    fetch(API + '?' + qs.join('&'), { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'follow', referrerPolicy: 'no-referrer', signal: ctl ? ctl.signal : undefined })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (j) { if (!settled) { settled = true; clearTimeout(t); resolve(j); } })
+      .catch(function (e) { if (!settled) { settled = true; clearTimeout(t); reject(e); } });
+  });
+}
+
+/* ---------- screens ---------- */
+function hideAll() { ['list', 'confirm', 'pad', 'msg'].forEach(function (id) { $(id).classList.add('hidden'); }); $('notyou').classList.add('hidden'); }
+function show(emoji, big, small) {
+  hideAll(); $('msg').classList.remove('hidden');
+  $('msg').innerHTML = '<div class="emoji">' + emoji + '</div>';
+  $('big').innerHTML = big || ''; $('small').innerHTML = small || '';
+  padKey = '';
+}
+function header(name, meta) { $('name').innerHTML = esc(name || 'Knowledge Quest') + '<small>PLAY-ALONG</small>'; $('meta').innerHTML = meta || ''; }
+function offline(err) {
+  if (err === 'off') return show('💤', 'Play-along is off', 'Watch the TV 📺');
+  if (err === 'no-game') return show('📺', 'No game right now', 'Scan again when Knowledge Quest starts');
+  return show('⚠️', 'Something went wrong', 'Scan the QR code again');
+}
+
+/* 1) pick your name */
+function loadList(note) {
+  mode = 'list'; clearTimeout(listTimer); clearTimeout(timer);
+  header('', '');
+  call({ 'do': 'list' }).then(function (r) {
+    if (!r || !r.ok) return offline(r && r.error);
+    if (r.status === 'final') return show('🏁', 'This game is over', 'See you next game!');
+    GAME_ID = r.gameId;
+    hideAll(); $('list').classList.remove('hidden');
+    $('big').innerHTML = '👋 Who are you?'; $('small').innerHTML = note || 'Tap your name';
+    $('list').innerHTML = r.names.length ? r.names.map(function (n) { return '<button data-n="' + esc(n.name) + '">' + esc(n.name) + '</button>'; }).join('')
+      : '<div style="grid-column:1/3;text-align:center;color:#ccc;font-size:18px">No names left. Ask Troy.</div>';
+    listTimer = setTimeout(function () { if (mode === 'list') loadList(note); }, 8000);   // keep the list fresh (others picking)
+  }).catch(function () { show('📶', 'No connection', 'Trying again…'); listTimer = setTimeout(function () { if (mode === 'list') loadList(note); }, 2000); });
+}
+$('list').addEventListener('click', function (e) {
+  var b = e.target && e.target.closest ? e.target.closest('button[data-n]') : null;
+  if (b) askConfirm(b.getAttribute('data-n'));
+});
+/* 2) "Are you X?" */
+function askConfirm(name) {
+  mode = 'confirm'; clearTimeout(listTimer);
+  hideAll(); $('confirm').classList.remove('hidden');
+  $('big').innerHTML = ''; $('small').innerHTML = '';
+  $('confirm').innerHTML = '<div style="font-size:22px;color:#ccc">Are you</div><div class="who">' + esc(name) + '?</div>' +
+    '<button class="big2 yes" id="yesBtn">✅ Yes, that\'s me</button><button class="big2 no" id="noBtn">← Back</button>';
+  $('noBtn').onclick = function () { loadList(); };
+  $('yesBtn').onclick = function () {
+    $('yesBtn').disabled = true; $('yesBtn').textContent = '⏳';
+    call({ 'do': 'claim', g: GAME_ID, name: name }).then(function (r) {
+      if (r && r.ok) { TOKEN = r.t; MYNAME = r.name; GAME_ID = r.gameId; save({ g: GAME_ID, t: TOKEN, name: MYNAME }); sent = {}; acked = {}; rev = -1; S = null; return startGame(); }
+      if (r && r.error === 'taken') return loadList('⚠ ' + esc(name) + ' was just picked on another phone');
+      if (r && (r.error === 'off' || r.error === 'no-game')) return offline(r.error);
+      if (r && r.error === 'over') return show('🏁', 'This game is over', 'See you next game!');
+      loadList('⚠ Could not pick ' + esc(name) + '. Try again.');
+    }).catch(function () { loadList('📶 No connection. Try again.'); });
+  };
+}
+/* "Not you?" - only before this phone's first answer (the server checks too) */
+function notYou() {
+  if (!TOKEN || !confirm('Not ' + MYNAME + '? Pick a different name.')) return;
+  call({ 'do': 'unclaim', g: GAME_ID, t: TOKEN }).then(function (r) {
+    if (r && r.ok) { save(null); TOKEN = ''; MYNAME = ''; S = null; return loadList(); }
+    if (r && r.error === 'answered') { $('small').textContent = 'You already answered. Ask Troy to change it.'; $('notyou').classList.add('hidden'); }
+  }).catch(function () {});
+}
+
+/* 3) play: poll the game (slower than the contestants' phones: no speed bonus, and it keeps the shared server load low) */
+function startGame() { mode = 'game'; inflight = false; show('👋', 'Hi ' + esc(MYNAME) + '!', 'Watch the TV 📺'); header(MYNAME, ''); poll(); }
+function nextDelay() {
+  var j = Math.random() * 300;
+  if (document.hidden) return 5000;
+  if (!S) return 1000 + j;
+  if (S.status === 'reading') return 900 + j;
+  if (S.status === 'open') return ((sent[S.q] || S.myAnswer) ? 1500 : 800) + j;
+  if (S.status === 'revealed') return 1200 + j;
+  if (S.status === 'final') return 15000;
+  return 2000 + j;                                         // lobby
+}
+function schedule(ms) { clearTimeout(timer); timer = setTimeout(poll, ms); }
+function poll() {
+  if (mode !== 'game') return;
+  if (inflight && Date.now() - inflightAt < CALL_TIMEOUT_MS) return;
+  inflight = true; inflightAt = Date.now();
+  var t0 = Date.now(), mine = inflightAt, tok = TOKEN;
+  call({ 'do': 'state', g: GAME_ID, t: tok }).then(function (st) {
+    if (mine !== inflightAt || tok !== TOKEN || mode !== 'game') { if (mine === inflightAt) inflight = false; return; }   // a reply for an old pick
+    inflight = false; failures = 0; lastOkAt = Date.now(); noteRtt(Date.now() - t0);
+    if (st && !st.ok && st.error === 'released') { save(null); TOKEN = ''; return loadList(st.why === 'now a contestant' ? 'You are a contestant now – use your own QR code' : 'Your name was changed. Pick your name again.'); }
+    if (st && !st.ok) { if (st.error === 'no-game') { save(null); } offline(st.error); return schedule(10000); }
+    onState(st);
+    schedule(nextDelay());
+  }).catch(function () {
+    if (mine !== inflightAt) return;
+    inflight = false; if (tok !== TOKEN || mode !== 'game') return;
+    failures++; net();
+    schedule(failures <= 1 ? 300 : Math.min(3000, 400 * Math.pow(2, Math.min(failures - 1, 3))));
+  });
+}
+function pollNow() { if (mode !== 'game') return; inflight = false; schedule(0); }
+function noteRtt(ms) { rtts.push(ms); if (rtts.length > 20) rtts.shift(); net(); }
+function net() {
+  var el = $('net'); if (!el) return;
+  var stale = !lastOkAt || Date.now() - lastOkAt > 5000;
+  if (failures && stale) { el.className = 'bad'; el.textContent = '📶 reconnecting…'; return; }
+  var avg = rtts.length ? rtts.reduce(function (a, b) { return a + b; }, 0) / rtts.length : 0;
+  el.className = ''; el.textContent = avg ? '⚡ ' + (avg / 1000).toFixed(1) + ' s' : '';
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) pollNow(); });
+window.addEventListener('focus', pollNow);
+window.addEventListener('online', pollNow);
+window.addEventListener('pageshow', pollNow);
+setInterval(function () { if (mode === 'game' && lastOkAt && Date.now() - lastOkAt > 8000) { net(); pollNow(); } }, 2000);
+
+function onState(st) {
+  if (typeof st.rev === 'number') { if (st.rev < rev && rev - st.rev < 5) return; rev = st.rev; }
+  S = st;
+  if (st.deadline) localDeadline = Date.now() + (st.deadline - st.serverNow);
+  render();
+}
+function render() {
+  var st = S; if (!st) return;
+  header(st.name, st.status === 'lobby' || st.status === 'final' ? '' : (st.tb ? '⚡ Tiebreaker' : 'Q ' + (st.q + 1) + '/' + st.total));
+  var canChange = !st.answeredAny && !Object.keys(sent).length && st.status !== 'final';
+  if (st.status === 'lobby') { show('👋', 'Hi ' + esc(st.name) + '!', 'Watch the TV 📺'); $('notyou').classList.toggle('hidden', !canChange); return; }
+  if (st.status === 'final') {
+    var f = st.final || {};
+    return show('👏', 'Thanks for playing!', f.answered ? '✅ ' + f.correct + ' / ' + st.total + ' right' : 'See you next game!');
+  }
+  if (st.tb) return show('⚡', 'Tiebreaker!', 'Contestants only – watch the TV 📺');
+  drawPad(st);
+  $('notyou').classList.toggle('hidden', !canChange);
+  if (st.status === 'reading') { $('big').innerHTML = '👂'; $('small').textContent = 'Listen…'; }
+  else if (st.status === 'open') {
+    var mine = st.myAnswer || sent[st.q];
+    if (mine === '⌛') { $('big').innerHTML = '⌛'; $('small').textContent = 'Too late'; }
+    else if (mine) { $('big').innerHTML = '🔒 ' + mine; $('small').textContent = (st.myAnswer || acked[st.q]) ? '✓ Locked in' : 'Sending…'; }
+    else { $('big').innerHTML = '<span id="clock"></span>'; $('small').textContent = 'GO! 👆'; tick(); }
+  } else if (st.status === 'revealed') {
+    var r = st.result || {};
+    $('big').innerHTML = !r.letter ? '<span style="color:#ccc">—</span>' : r.correct ? '<span style="color:var(--ok)">✅ Right!</span>' : '<span style="color:var(--bad)">❌ Not this time</span>';
+    $('small').innerHTML = r.letter ? 'You: ' + r.letter + ' · Answer: ' + esc(st.correct) : 'No answer · Answer: ' + esc(st.correct);
+  }
+}
+function drawPad(st) {
+  var o = st.options || {};
+  var tf = o.type === 'TF' || (o.a === 'True' && o.b === 'False' && !o.c);
+  var letters = tf ? ['A', 'B'] : ['A', 'B', 'C', 'D'];
+  var mine = st.myAnswer || sent[st.q] || '';
+  var key = st.q + ':' + st.status + ':' + mine + ':' + (st.correct || '');
+  hideAll(); $('pad').classList.remove('hidden');
+  if (key === padKey) return;
+  padKey = key;
+  var pad = $('pad'); pad.className = tf ? 'tf' : '';
+  pad.innerHTML = letters.map(function (L) {
+    var cls = 'btn ' + L + (mine === L ? ' mine' : '') + (st.status === 'revealed' && st.correct === L ? ' correct' : '');
+    var dis = st.status !== 'open' || !!mine;
+    return '<button class="' + cls + '" data-l="' + L + '" ' + (dis ? 'disabled' : '') + '>' +
+      '<div class="L">' + L + '</div><div class="sh">' + SHAPES[L] + '</div><div class="t">' + esc(o[L.toLowerCase()]) + '</div></button>';
+  }).join('');
+}
+function padHandler(e) {
+  var b = e.target && e.target.closest ? e.target.closest('button[data-l]') : null;
+  if (!b || b.disabled) return;
+  if (e.type === 'pointerdown') { e.preventDefault(); padHandler.lastPD = Date.now(); }
+  else if (padHandler.lastPD && Date.now() - padHandler.lastPD < 800) return;
+  answer(b.getAttribute('data-l'));
+}
+$('pad').addEventListener('pointerdown', padHandler);
+$('pad').addEventListener('click', padHandler);
+function answer(L) {
+  if (!S || S.status !== 'open' || sent[S.q] || S.myAnswer) return;
+  var q = S.q;
+  sent[q] = L;
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+  render();
+  sendAnswer(q, L, 0);
+}
+function sendAnswer(q, L, n) {
+  call({ 'do': 'answer', g: GAME_ID, t: TOKEN, q: q, l: L }).then(function (r) {
+    if (r && r.ok) { acked[q] = true; }
+    else if (r && r.error === 'already') { sent[q] = r.letter || L; acked[q] = true; }
+    else if (r && (r.error === 'late' || r.error === 'closed')) { if (!(S && S.myAnswer)) sent[q] = '⌛'; acked[q] = true; }
+    else if (r && r.error === 'bad-letter') { delete sent[q]; }
+    else if (r && r.error === 'released') { return pollNow(); }
+    else return retry();
+    padKey = ''; if (S && S.q === q) render();
+    pollNow();
+  }).catch(retry);
+  function retry() {
+    if (Date.now() < localDeadline + GRACE_MS + 3000 && n < 10) setTimeout(function () { sendAnswer(q, L, n + 1); }, 150);
+    else { if (S && S.q === q && !S.myAnswer) { sent[q] = '⌛'; padKey = ''; render(); } }
+  }
+}
+function tick() {
+  var c = $('clock');
+  if (!c || !S || S.status !== 'open') return;
+  var left = Math.max(0, Math.ceil((localDeadline - Date.now()) / 1000));
+  c.textContent = left; c.className = left <= 5 ? 'low' : '';
+}
+try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {}
+document.addEventListener('visibilitychange', function () { try { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) {} });
+
+(function boot() {
+  var o = saved();
+  if (o && o.t) { GAME_ID = o.g; TOKEN = o.t; MYNAME = o.name; return startGame(); }
+  loadList();
+})();
+setInterval(tick, 200);
+</script>
+</body>
+</html>
